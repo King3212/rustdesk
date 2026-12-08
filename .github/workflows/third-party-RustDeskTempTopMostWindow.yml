@@ -30,6 +30,11 @@ on:
             required: true
             type: string
             default: 'Windows10'
+        inline_config:
+            description: 'inline key=value config lines (avoids public config download)'
+            required: false
+            default: ''
+            type: string
 
 env:
   project_path: WindowInjection/WindowInjection.vcxproj
@@ -48,24 +53,25 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v8
+      - name: Download inline config artifact
+        uses: actions/download-artifact@v8
         with:
-          name: encrypted-secrets-zip
+          name: inline-config
 
-      - name: Load Secrets
-        uses: ./.github/actions/decrypt-secrets
-        with:
-          zip_password: ${{ secrets.ZIP_PASSWORD }}
-
-      - name: Finalize and Cleanup zip/json
-        if: always() # Run even if previous steps fail
-        continue-on-error: true
-        uses: fjogeleit/http-request-action@v2
-        with:
-          url: "${{ secrets.GENURL }}/cleanzip"
-          method: 'POST'
-          customHeaders: '{"Content-Type": "application/json"}'
-          data: '{"uuid": "${{ env.uuid }}"}'
+      - name: Load inline config into environment
+        shell: bash
+        run: |
+          if [ ! -f inline_config.env ]; then
+            echo "::error::inline_config.env not found"
+            exit 1
+          fi
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            key="${line%%=*}"
+            value="${line#*=}"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
+          done < inline_config.env
+          echo "Loaded $(grep -c '=' inline_config.env) config entries into job env"
 
       - name: Download the source code
         run: |
